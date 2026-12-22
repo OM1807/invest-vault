@@ -28,7 +28,6 @@ export default function ChatPage() {
   const wsRef = useRef<WebSocket | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
   const reconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const unmountingRef = useRef(false);
 
   const activeId = conversationId ? Number(conversationId) : null;
 
@@ -66,7 +65,7 @@ export default function ChatPage() {
   useEffect(() => {
     if (!activeId) return;
 
-    unmountingRef.current = false;
+    let cancelled = false; // per conversation, so an old socket never reconnects
     setMessages([]); // don't show the previous conversation's messages while switching
     loadMessages(activeId);
 
@@ -75,9 +74,20 @@ export default function ChatPage() {
       const ws = connectChatSocket(activeId);
       wsRef.current = ws;
 
-      ws.onopen = () => setSocketStatus('open');
+      ws.onopen = () => {
+        setSocketStatus('open');
+        // Fetch anything sent while we were disconnected.
+        chatApi.listMessages(activeId).then((msgs) => {
+          if (cancelled) return;
+          setMessages((prev) => {
+            const byId = new Map([...prev, ...msgs].map((m) => [m.id, m]));
+            return [...byId.values()].sort((a, b) => a.id - b.id);
+          });
+        }).catch(() => {});
+      };
 
       ws.onmessage = (event) => {
+        if (cancelled) return;
         const data = JSON.parse(event.data);
         const incoming: Message = {
           id: data.id,
@@ -94,8 +104,10 @@ export default function ChatPage() {
       };
 
       ws.onclose = () => {
-        setSocketStatus('closed');
-        if (!unmountingRef.current) {
+        if (!cancelled) {
+          setSocketStatus('closed');
+          // A REST call renews an expired access token before we reconnect.
+          chatApi.listConversations().catch(() => {});
           reconnectTimerRef.current = setTimeout(openSocket, RECONNECT_DELAY_MS);
         }
       };
@@ -108,7 +120,7 @@ export default function ChatPage() {
     openSocket();
 
     return () => {
-      unmountingRef.current = true;
+      cancelled = true;
       if (reconnectTimerRef.current) clearTimeout(reconnectTimerRef.current);
       wsRef.current?.close();
       wsRef.current = null;

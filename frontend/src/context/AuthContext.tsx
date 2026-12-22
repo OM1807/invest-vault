@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useState, ReactNode, useCallback } from 'react';
 import type { LoginPayload, RegisterPayload, Role, User } from '@/lib/types';
-import { authApi, clearTokens, getAccessToken, setTokens } from '@/lib/api';
+import { authApi, clearTokens, getAccessToken, getRefreshToken, setTokens } from '@/lib/api';
 
 interface AuthContextValue {
   user: User | null;
@@ -51,6 +51,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const logout = useCallback(() => {
+    const refresh = getRefreshToken();
+    if (refresh) authApi.logout(refresh).catch(() => {});
     clearTokens();
     setUser(null);
   }, []);

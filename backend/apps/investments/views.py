@@ -1,8 +1,8 @@
 from rest_framework import permissions, viewsets
-from rest_framework.response import Response
-from rest_framework import status
+from rest_framework.exceptions import ValidationError
 
 from apps.users.models import UserRole
+from apps.users.permissions import IsFounder, IsInvestor
 from .models import Bid, BidStatus, FundingRound
 from .serializers import BidDecisionSerializer, BidSerializer, FundingRoundSerializer
 
@@ -13,15 +13,20 @@ class FundingRoundViewSet(viewsets.ModelViewSet):
     def get_permissions(self):
         if self.action in {"list", "retrieve"}:
             return [permissions.AllowAny()]
-        return [permissions.IsAuthenticated()]
+        return [IsFounder()]
 
     def get_queryset(self):
         queryset = FundingRound.objects.select_related("startup", "startup__founder").order_by("-created_at")
         if self.request.user.is_authenticated and self.request.user.is_staff:
             return queryset
         if self.request.user.is_authenticated and self.request.user.role == UserRole.FOUNDER:
-            return queryset.filter(startup__founder=self.request.user)
-        return queryset.filter(status="open")
+            queryset = queryset.filter(startup__founder=self.request.user)
+        else:
+            queryset = queryset.filter(status="open")
+        startup_id = self.request.query_params.get("startup", "")
+        if startup_id.isdigit():
+            queryset = queryset.filter(startup_id=startup_id)
+        return queryset
 
     def perform_create(self, serializer):
         serializer.save()
@@ -29,33 +34,34 @@ class FundingRoundViewSet(viewsets.ModelViewSet):
 
 class BidViewSet(viewsets.ModelViewSet):
     serializer_class = BidSerializer
+    http_method_names = ["get", "post", "patch", "delete", "head", "options"]
 
     def get_permissions(self):
-        if self.action in {"list", "retrieve"}:
-            return [permissions.IsAuthenticated()]
+        if self.action in {"create", "destroy"}:
+            return [IsInvestor()]
+        if self.action == "partial_update":
+            return [IsFounder()]
         return [permissions.IsAuthenticated()]
 
     def get_serializer_class(self):
-        if self.action in {"partial_update", "update"}:
+        if self.action == "partial_update":
             return BidDecisionSerializer
         return BidSerializer
 
     def get_queryset(self):
         queryset = Bid.objects.select_related("funding_round", "funding_round__startup", "investor").order_by("-created_at")
-        if self.request.user.is_authenticated and self.request.user.is_staff:
-            return queryset
-        if self.request.user.is_authenticated and self.request.user.role == UserRole.FOUNDER:
-            return queryset.filter(funding_round__startup__founder=self.request.user)
-        return queryset.filter(investor=self.request.user)
+        user = self.request.user
+        if not user.is_staff:
+            if user.role == UserRole.FOUNDER:
+                queryset = queryset.filter(funding_round__startup__founder=user)
+            else:
+                queryset = queryset.filter(investor=user)
+        round_id = self.request.query_params.get("funding_round", "")
+        if round_id.isdigit():
+            queryset = queryset.filter(funding_round_id=round_id)
+        return queryset
 
-    def update(self, request, *args, **kwargs):
-        instance = self.get_object()
-        if request.user.role != UserRole.FOUNDER and request.data.get("status") in {BidStatus.ACCEPTED, BidStatus.REJECTED}:
-            return Response(
-                {"detail": "Only founders can accept or reject bids."},
-                status=status.HTTP_403_FORBIDDEN,
-            )
-        return super().update(request, *args, **kwargs)
-
-    def perform_create(self, serializer):
-        serializer.save()
+    def perform_destroy(self, instance):
+        if instance.status != BidStatus.PENDING:
+            raise ValidationError({"detail": "Only pending bids can be withdrawn."})
+        instance.delete()

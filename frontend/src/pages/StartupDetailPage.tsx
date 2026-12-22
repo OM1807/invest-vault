@@ -211,11 +211,6 @@ export default function StartupDetailPage() {
                             Place a bid
                           </Button>
                         )}
-                        {user?.role === 'investor' && (
-                          <Button variant="ghost" className="w-full mt-3" onClick={handleStartChat}>
-                            Message founder
-                          </Button>
-                        )}
                       </div>
                       <div className="grid grid-cols-3 gap-3 mt-3">
                         <MiniMetric label="Target" value={formatCurrency(r.target_amount)} />
@@ -280,6 +275,12 @@ export default function StartupDetailPage() {
                 </p>
               )}
             </div>
+
+            {user?.role === 'investor' && (
+              <Button className="w-full" onClick={handleStartChat}>
+                Message founder
+              </Button>
+            )}
 
             {/* Bid CTA for logged-out */}
             {!user && (

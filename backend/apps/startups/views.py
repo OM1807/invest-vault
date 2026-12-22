@@ -1,6 +1,7 @@
 from rest_framework import permissions, viewsets
 
 from apps.users.models import UserRole
+from apps.users.permissions import IsFounder
 from .models import Startup
 from .serializers import StartupSerializer
 
@@ -11,7 +12,7 @@ class StartupViewSet(viewsets.ModelViewSet):
     def get_permissions(self):
         if self.action in {"list", "retrieve"}:
             return [permissions.AllowAny()]
-        return [permissions.IsAuthenticated()]
+        return [IsFounder()]
 
     def get_queryset(self):
         queryset = Startup.objects.select_related("founder").order_by("-created_at")

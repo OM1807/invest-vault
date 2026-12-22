@@ -56,18 +56,32 @@ api.interceptors.request.use((config: InternalAxiosRequestConfig) => {
 });
 
 // ---- Response interceptor: auto-refresh on 401 ----
-let isRefreshing = false;
 let refreshPromise: Promise<string> | null = null;
 
-async function refreshAccessToken(): Promise<string> {
+async function requestNewTokens(): Promise<string> {
   const refresh = getRefreshToken();
   if (!refresh) throw new Error('No refresh token');
-  const res = await axios.post<{ access: string }>(`${API_BASE_URL}/auth/refresh/`, {
-    refresh,
-  });
-  const access = res.data.access;
-  localStorage.setItem(ACCESS_KEY, access);
-  return access;
+  try {
+    const res = await axios.post<{ access: string; refresh: string }>(`${API_BASE_URL}/auth/refresh/`, { refresh });
+    // The old refresh token is now blacklisted, so both must be saved.
+    setTokens(res.data.access, res.data.refresh);
+    return res.data.access;
+  } catch (err) {
+    // Another tab may have rotated the token already.
+    const access = getAccessToken();
+    if (access && getRefreshToken() !== refresh) return access;
+    throw err;
+  }
+}
+
+// Shared, so simultaneous 401s use the refresh token only once.
+function refreshAccessToken(): Promise<string> {
+  if (!refreshPromise) {
+    refreshPromise = requestNewTokens().finally(() => {
+      refreshPromise = null;
+    });
+  }
+  return refreshPromise;
 }
 
 api.interceptors.response.use(
@@ -77,17 +91,11 @@ api.interceptors.response.use(
     if (
       error.response?.status === 401 &&
       !original._retry &&
-      !original.url?.includes('/auth/')
+      !/\/auth\/(login|register|refresh|logout)\//.test(original.url ?? '')
     ) {
       original._retry = true;
       try {
-        if (!isRefreshing) {
-          isRefreshing = true;
-          refreshPromise = refreshAccessToken().finally(() => {
-            isRefreshing = false;
-          });
-        }
-        const newToken = await refreshPromise!;
+        const newToken = await refreshAccessToken();
         original.headers.Authorization = `Bearer ${newToken}`;
         return api(original);
       } catch {
@@ -141,6 +149,7 @@ export const authApi = {
     api.post<AuthResponse>('/auth/login/', payload).then((r) => r.data),
   refresh: (refresh: string) =>
     api.post<{ access: string }>('/auth/refresh/', { refresh }).then((r) => r.data),
+  logout: (refresh: string) => api.post('/auth/logout/', { refresh }),
   me: () => api.get<User>('/auth/me/').then((r) => r.data),
 };
 

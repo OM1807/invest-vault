@@ -35,6 +35,13 @@ class StartupSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError(
                 {"detail": "Only founder users can create or edit startups."}
             )
+        name = attrs.get("name", getattr(self.instance, "name", ""))
+        slug = attrs.get("slug", getattr(self.instance, "slug", "")) or slugify(name)
+        duplicates = Startup.objects.filter(founder=request.user, slug=slug)
+        if self.instance:
+            duplicates = duplicates.exclude(pk=self.instance.pk)
+        if duplicates.exists():
+            raise serializers.ValidationError({"name": ["You already have a startup with this name."]})
         return attrs
 
     def create(self, validated_data):

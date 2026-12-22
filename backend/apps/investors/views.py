@@ -16,6 +16,8 @@ class InvestorProfileViewSet(viewsets.ModelViewSet):
         queryset = InvestorProfile.objects.select_related("user").order_by("-created_at")
         if self.request.user.is_authenticated and self.request.user.is_staff:
             return queryset
+        if not self.request.user.is_authenticated:
+            return queryset.none()
         return queryset.filter(user=self.request.user)
 
     def perform_create(self, serializer):
