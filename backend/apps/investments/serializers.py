@@ -1,6 +1,8 @@
 from django.utils import timezone
 from rest_framework import serializers
 
+from apps.notifications.services import notify
+
 from apps.users.models import UserRole
 from .models import Bid, BidStatus, FundingRound
 
@@ -105,4 +107,6 @@ class BidDecisionSerializer(serializers.ModelSerializer):
         if not changed:
             raise serializers.ValidationError({"detail": "This bid has already been decided."})
         instance.refresh_from_db()
+        startup = instance.funding_round.startup
+        notify([instance.investor_id], f"Your bid on {startup.name} was {instance.status}", f"/startups/{startup.id}")
         return instance

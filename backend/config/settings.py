@@ -40,6 +40,7 @@ INSTALLED_APPS = [
     "apps.investors.apps.InvestorsConfig",
     "apps.investments.apps.InvestmentsConfig",
     "apps.chat.apps.ChatConfig",
+    "apps.notifications.apps.NotificationsConfig",
 ]
 
 MIDDLEWARE = [

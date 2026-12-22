@@ -3,6 +3,7 @@ import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '@/context/AuthContext';
 import Logo from '@/components/ui/Logo';
 import Button from '@/components/ui/Button';
+import NotificationBell from '@/components/layout/NotificationBell';
 import { MessageCircle } from 'lucide-react';
 
 export default function Navbar() {
@@ -84,6 +85,8 @@ export default function Navbar() {
               </>
             )}
           </div>
+
+          {user && <NotificationBell key={user.id} />}
 
           <button className="md:hidden text-slate-300 text-sm" onClick={() => setOpen(!open)}>
             Menu

@@ -1,6 +1,7 @@
 from rest_framework import permissions, viewsets
 from rest_framework.exceptions import ValidationError
 
+from apps.notifications.services import notify
 from apps.users.models import UserRole
 from apps.users.permissions import IsFounder, IsInvestor
 from .models import Bid, BidStatus, FundingRound
@@ -47,6 +48,11 @@ class BidViewSet(viewsets.ModelViewSet):
         if self.action == "partial_update":
             return BidDecisionSerializer
         return BidSerializer
+
+    def perform_create(self, serializer):
+        bid = serializer.save()
+        startup = bid.funding_round.startup
+        notify([startup.founder_id], f"New bid of {bid.amount} on {startup.name}", "/dashboard")
 
     def get_queryset(self):
         queryset = Bid.objects.select_related("funding_round", "funding_round__startup", "investor").order_by("-created_at")
